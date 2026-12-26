@@ -2,12 +2,17 @@ package edu.sst.campusequipmentlending.service;
 
 import edu.sst.campusequipmentlending.dto.*;
 import edu.sst.campusequipmentlending.entity.LendingDeskProfile;
+import edu.sst.campusequipmentlending.exception.DuplicateLendingDeskProfileEmailException;
+import edu.sst.campusequipmentlending.exception.InvalidRequestException;
+import edu.sst.campusequipmentlending.exception.LendingDeskProfileNotFoundException;
 import edu.sst.campusequipmentlending.repository.LendingDeskProfileRepository;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.*;
 import java.util.regex.Pattern;
@@ -27,7 +32,7 @@ public class LendingDeskProfileService {
     @Transactional
     public LendingDeskProfileResponse create(LendingDeskProfileCreateRequest request) {
         if (request == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Request body is required");
+            throw new InvalidRequestException("Request body is required");
         }
         String deskName = validateText(request.getDeskName(), "deskName", 2, 100);
         String email = validateEmail(request.getEmail());
@@ -35,7 +40,7 @@ public class LendingDeskProfileService {
         List<String> tags = validateTags(request.getSupportedCategories());
 
         if (profileRepository.findByEmailIgnoreCase(email).isPresent()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Contact email already exists: " + email);
+            throw new DuplicateLendingDeskProfileEmailException("Contact email already belongs to another profile: " + email);
         }
 
         LendingDeskProfile profile = new LendingDeskProfile();
@@ -44,20 +49,19 @@ public class LendingDeskProfileService {
         profile.setEquipmentSummary(summary);
         profile.setSupportedCategories(tags);
 
-        LendingDeskProfile saved = profileRepository.save(profile);
-        return LendingDeskProfileResponse.from(saved);
+        return saveWithDuplicateCheck(profile, email);
     }
 
-    public List<LendingDeskProfileResponse> findAll() {
-        return profileRepository.findAll(Sort.by(Sort.Direction.ASC, "id")).stream()
-                .map(LendingDeskProfileResponse::from)
-                .toList();
+    public LendingDeskProfilePageResponse findAll(int page, int size) {
+        Pageable pageable = buildPageable(page, size);
+        Page<LendingDeskProfile> pageData = profileRepository.findAll(pageable);
+        return LendingDeskProfilePageResponse.from(pageData);
     }
 
     public LendingDeskProfileResponse findById(Long id) {
         validatePositiveId(id, "id");
         LendingDeskProfile profile = profileRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "LendingDeskProfile not found: " + id));
+                .orElseThrow(() -> new LendingDeskProfileNotFoundException("LendingDeskProfile not found: " + id));
         return LendingDeskProfileResponse.from(profile);
     }
 
@@ -65,11 +69,11 @@ public class LendingDeskProfileService {
     public LendingDeskProfileResponse replace(Long id, LendingDeskProfileReplaceRequest request) {
         validatePositiveId(id, "id");
         if (request == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Request body is required");
+            throw new InvalidRequestException("Request body is required");
         }
 
         LendingDeskProfile profile = profileRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "LendingDeskProfile not found: " + id));
+                .orElseThrow(() -> new LendingDeskProfileNotFoundException("LendingDeskProfile not found: " + id));
 
         String deskName = validateText(request.getDeskName(), "deskName", 2, 100);
         String email = validateEmail(request.getEmail());
@@ -83,27 +87,28 @@ public class LendingDeskProfileService {
         profile.setEquipmentSummary(summary);
         profile.setSupportedCategories(tags);
 
-        LendingDeskProfile saved = profileRepository.save(profile);
-        return LendingDeskProfileResponse.from(saved);
+        return saveWithDuplicateCheck(profile, email);
     }
 
     @Transactional
     public LendingDeskProfileResponse patch(Long id, LendingDeskProfilePatchRequest request) {
         validatePositiveId(id, "id");
         if (request == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Request body is required");
+            throw new InvalidRequestException("Request body is required");
         }
 
         LendingDeskProfile profile = profileRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "LendingDeskProfile not found: " + id));
+                .orElseThrow(() -> new LendingDeskProfileNotFoundException("LendingDeskProfile not found: " + id));
 
         if (request.isDeskNameProvided()) {
             profile.setDeskName(validateText(request.getDeskName(), "deskName", 2, 100));
         }
+        String emailForError = profile.getEmail();
         if (request.isEmailProvided()) {
             String email = validateEmail(request.getEmail());
             ensureEmailAvailable(email, id);
             profile.setEmail(email);
+            emailForError = email;
         }
         if (request.isEquipmentSummaryProvided()) {
             profile.setEquipmentSummary(validateText(request.getEquipmentSummary(), "equipmentSummary", 5, 1000));
@@ -112,59 +117,77 @@ public class LendingDeskProfileService {
             profile.setSupportedCategories(validateTags(request.getSupportedCategories()));
         }
 
-        LendingDeskProfile saved = profileRepository.save(profile);
-        return LendingDeskProfileResponse.from(saved);
+        return saveWithDuplicateCheck(profile, emailForError);
     }
 
-    public List<LendingDeskProfileResponse> searchByTag(String tag) {
+    public LendingDeskProfilePageResponse searchByTag(String tag, int page, int size) {
         String cleanTag = validateText(tag, "tag", 1, 40);
-        return profileRepository.findDistinctByTag(cleanTag).stream()
-                .map(LendingDeskProfileResponse::from)
-                .toList();
+        Pageable pageable = buildPageable(page, size);
+        Page<LendingDeskProfile> pageData = profileRepository.findDistinctByTag(cleanTag, pageable);
+        return LendingDeskProfilePageResponse.from(pageData);
+    }
+
+    private LendingDeskProfileResponse saveWithDuplicateCheck(LendingDeskProfile profile, String email) {
+        try {
+            LendingDeskProfile saved = profileRepository.saveAndFlush(profile);
+            return LendingDeskProfileResponse.from(saved);
+        } catch (DataIntegrityViolationException ex) {
+            throw new DuplicateLendingDeskProfileEmailException("Contact email already belongs to another profile: " + email);
+        }
+    }
+
+    private Pageable buildPageable(int page, int size) {
+        if (page < 0) {
+            throw new InvalidRequestException("page must be greater than or equal to 0");
+        }
+        if (size < 1 || size > 100) {
+            throw new InvalidRequestException("size must be between 1 and 100");
+        }
+        return PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "id"));
     }
 
     private void ensureEmailAvailable(String email, Long currentId) {
         profileRepository.findByEmailIgnoreCase(email)
                 .filter(existing -> !existing.getId().equals(currentId))
                 .ifPresent(existing -> {
-                    throw new ResponseStatusException(HttpStatus.CONFLICT, "Contact email already exists: " + email);
+                    throw new DuplicateLendingDeskProfileEmailException("Contact email already belongs to another profile: " + email);
                 });
     }
 
     private void validatePositiveId(Long id, String field) {
         if (id == null || id <= 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, field + " must be a positive integer");
+            throw new InvalidRequestException(field + " must be a positive integer");
         }
     }
 
     private String validateText(String raw, String field, int min, int max) {
         if (raw == null || raw.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, field + " is required and must not be blank");
+            throw new InvalidRequestException(field + " is required and must not be blank");
         }
         String trimmed = raw.trim();
         if (trimmed.length() < min || trimmed.length() > max) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, field + " must be between " + min + " and " + max + " characters");
+            throw new InvalidRequestException(field + " must be between " + min + " and " + max + " characters after trimming");
         }
         return trimmed;
     }
 
     private String validateEmail(String raw) {
         if (raw == null || raw.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "email is required and must not be blank");
+            throw new InvalidRequestException("email is required and must not be blank");
         }
         String trimmed = raw.trim().toLowerCase();
         if (trimmed.length() > 254 || !EMAIL_PATTERN.matcher(trimmed).matches()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "email must be a valid email address up to 254 characters");
+            throw new InvalidRequestException("email must be a valid email address at most 254 characters");
         }
         return trimmed;
     }
 
     private List<String> validateTags(List<String> rawTags) {
         if (rawTags == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "supportedCategories must not be null (pass [] for empty)");
+            throw new InvalidRequestException("supportedCategories is required and must not be null");
         }
         if (rawTags.size() > 10) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "supportedCategories cannot exceed 10 tags");
+            throw new InvalidRequestException("supportedCategories must contain at most 10 tags");
         }
         Map<String, String> unique = new LinkedHashMap<>();
         for (String tag : rawTags) {

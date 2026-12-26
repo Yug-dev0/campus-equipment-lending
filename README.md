@@ -1,6 +1,6 @@
-# Campus Equipment Lending — Lab 02
+# Campus Equipment Lending — Lab 03
 
-Spring Boot REST API (`edu.sst.campusequipmentlending`) managing **LendingDeskProfile** and **EquipmentItem** resources with relational JPA persistence and separate create/replace/patch/response DTOs.
+Spring Boot REST API (`edu.sst.campusequipmentlending`) extending Lab 02 with **Jakarta Bean Validation**, **database-backed pagination**, **custom exceptions**, and **centralized error handling** (`GlobalExceptionHandler` + `ErrorResponse`).
 
 ## Setup & Database Configuration
 
@@ -8,7 +8,7 @@ Spring Boot REST API (`edu.sst.campusequipmentlending`) managing **LendingDeskPr
 ```bash
 ./mvnw spring-boot:run
 ```
-Data persists in `./data/campus_lending` across application restarts.
+Records persist in `./data/campus_lending` across restarts.
 
 ### PostgreSQL Profile
 ```bash
@@ -23,31 +23,31 @@ export DB_PASSWORD=<password>
 ./mvnw test
 ```
 
-## Endpoints
+## Lab 03 Enhancements
 
-### LendingDeskProfile (`/api/profiles`)
-- `POST /api/profiles` (`create`) — `201 Created`, `400 Bad Request`, `409 Conflict`
-- `GET /api/profiles` (`findAll`) — `200 OK`
-- `GET /api/profiles/{id}` (`findById`) — `200 OK`, `404 Not Found`
-- `PUT /api/profiles/{id}` (`replace`) — `200 OK`, `400`/`404`/`409`
-- `PATCH /api/profiles/{id}` (`patch`) — `200 OK`, `400`/`404`/`409`
-- `GET /api/profiles/search?tag=...` (`searchByTag`) — `200 OK` (case-insensitive distinct match)
+### 1. Request & Parameter Validation
+- `spring-boot-starter-validation` with `@Valid` on `POST`, `PUT`, and `PATCH` request bodies and `@Validated` on both controllers for path/query parameters (`id`, `ownerId`, `tag`, `page`, `size`).
+- Enforced field rules (trimmed lengths):
+  - `deskName` / `assetName`: required, nonblank, `2–100` chars after trimming.
+  - `email`: required, valid email format, at most `254` chars, unique in DB.
+  - `equipmentSummary` / `description`: required, nonblank, `5–1000` chars after trimming.
+  - `supportedCategories` / `equipmentCategories`: required array, `0–10` tags, each nonblank and `1–40` chars after trimming.
+  - `ownerId`: required positive integer on listing create/replace.
+- `PATCH` preserves omitted fields, rejects explicit `null` on required fields/tag arrays (`400`), allows `[]` to clear tags, and accepts `{}` as a valid no-op.
 
-### EquipmentItem (`/api/listings`)
-- `POST /api/listings` (`create`) — `201 Created`, `400 Bad Request`, `404 Not Found` (missing owner)
-- `GET /api/listings` (`findAll`) — `200 OK`
-- `GET /api/listings/{id}` (`findById`) — `200 OK`, `404 Not Found`
-- `PUT /api/listings/{id}` (`replace`) — `200 OK`, `400`/`404`
-- `PATCH /api/listings/{id}` (`patch`) — `200 OK`, `400`/`404`
-- `GET /api/listings/search?tag=...` (`searchByTag`) — `200 OK`
-- `GET /api/listings/by-owner/{ownerId}` (`findByOwnerId`) — `200 OK`, `404 Not Found` (if owner missing)
+### 2. Database-Level Pagination (`PageResponse` DTOs)
+All five collection endpoints accept `page` (default `0`, min `0`) and `size` (default `10`, range `1–100`), sort consistently by generated `id` ascending, and return `LendingDeskProfilePageResponse` or `EquipmentItemPageResponse` with `content`, `page`, `size`, `totalElements`, `totalPages` (`0` when empty), `first`, and `last` (both `true` when `totalElements == 0`):
+- `GET /api/profiles`
+- `GET /api/profiles/search?tag=...`
+- `GET /api/listings`
+- `GET /api/listings/search?tag=...`
+- `GET /api/listings/by-owner/{ownerId}` (returns `404` if `ownerId` does not exist)
 
-## DTO Decisions & `PATCH` Null Policy
-- **Profile DTOs:** `deskName`, `email`, `equipmentSummary`, `supportedCategories` (`List<String>`).
-- **Listing DTOs:** `assetName`, `description`, `equipmentCategories` (`List<String>`), `ownerId`.
-- **PATCH handling:** Omitted fields stay unchanged. Explicit `null` on any required detail (`deskName`, `email`, `equipmentSummary`, `assetName`, `description`, `ownerId`) or tag array is rejected with `400 Bad Request`; passing `[]` clears tags.
+### 3. Custom Exceptions & Centralized `GlobalExceptionHandler`
+- `LendingDeskProfileNotFoundException` (`404`), `EquipmentItemNotFoundException` (`404`), `DuplicateLendingDeskProfileEmailException` (`409`), `InvalidRequestException` (`400`).
+- `ErrorResponse` JSON shape: `{ "status": ..., "message": ..., "path": ..., "errors": { ... } }`.
+- `GlobalExceptionHandler` handles domain errors, `MethodArgumentNotValidException`, `ConstraintViolationException` / `HandlerMethodValidationException`, malformed JSON / type mismatch / missing parameters (`400`), preserves `405`/`415`, and maps unexpected errors in `catchAll` to `500` `"Internal server error"` with `{}` errors while logging server-side.
 
-## Verification & Postman
-- Integration tests in `CampusEquipmentLendingApplicationTests` verify full CRUD, `PUT` vs `PATCH`, mixed-case tag search, empty results, missing owner/record (`404`), invalid input (`400`), and duplicate email (`409`).
-- Live HTTP and restart persistence verified locally.
-- Postman collection: `postman/Campus_Equipment_Lending.postman_collection.json`.
+## Verification & Postman Collection
+- Integration test suite in `CampusEquipmentLendingApplicationTests` verifies all validation rules, pagination edge cases (empty & out-of-range), `404`, `409`, `400`, `405`, `415`, and `500` `catchAll`.
+- Updated Postman collection: `postman/Campus_Equipment_Lending.postman_collection.json`.
