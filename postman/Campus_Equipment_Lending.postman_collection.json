@@ -1,0 +1,96 @@
+{
+  "info": {
+    "name": "Campus Equipment Lending - Lab 02",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "profileId", "value": "1" },
+    { "key": "listingId", "value": "1" }
+  ],
+  "item": [
+    {
+      "name": "LendingDeskProfiles",
+      "item": [
+        {
+          "name": "Create Profile",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deskName\": \"Media Lab Lending Desk\",\n  \"email\": \"media-desk@example.test\",\n  \"equipmentSummary\": \"Camera and audio equipment\",\n  \"supportedCategories\": [\"media\", \"audio\"]\n}"
+            }
+          }
+        },
+        { "name": "List Profiles", "request": { "method": "GET", "url": "{{baseUrl}}/api/profiles" } },
+        { "name": "Get Profile By ID", "request": { "method": "GET", "url": "{{baseUrl}}/api/profiles/{{profileId}}" } },
+        { "name": "Search Profiles By Tag", "request": { "method": "GET", "url": "{{baseUrl}}/api/profiles/search?tag=media" } },
+        {
+          "name": "Replace Profile (PUT)",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles/{{profileId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deskName\": \"Media Lab Lending Desk Updated\",\n  \"email\": \"media-desk@example.test\",\n  \"equipmentSummary\": \"Camera, lighting, and audio equipment\",\n  \"supportedCategories\": [\"media\", \"lighting\"]\n}"
+            }
+          }
+        },
+        {
+          "name": "Patch Profile (PATCH)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles/{{profileId}}",
+            "body": { "mode": "raw", "raw": "{\n  \"deskName\": \"Media Lab Desk North\"\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "EquipmentItems",
+      "item": [
+        {
+          "name": "Create Listing",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/listings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assetName\": \"Camera CAM-014\",\n  \"description\": \"Mirrorless camera kit with battery and bag\",\n  \"equipmentCategories\": [\"camera\"],\n  \"ownerId\": {{profileId}}\n}"
+            }
+          }
+        },
+        { "name": "List Listings", "request": { "method": "GET", "url": "{{baseUrl}}/api/listings" } },
+        { "name": "Get Listing By ID", "request": { "method": "GET", "url": "{{baseUrl}}/api/listings/{{listingId}}" } },
+        { "name": "Search Listings By Tag", "request": { "method": "GET", "url": "{{baseUrl}}/api/listings/search?tag=camera" } },
+        { "name": "Get Listings By Owner", "request": { "method": "GET", "url": "{{baseUrl}}/api/listings/by-owner/{{profileId}}" } },
+        {
+          "name": "Replace Listing (PUT)",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assetName\": \"Camera CAM-014 Mk II\",\n  \"description\": \"Mirrorless camera kit with two batteries\",\n  \"equipmentCategories\": [\"camera\", \"video\"],\n  \"ownerId\": {{profileId}}\n}"
+            }
+          }
+        },
+        {
+          "name": "Patch Listing (PATCH)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}",
+            "body": { "mode": "raw", "raw": "{\n  \"assetName\": \"Camera CAM-014 Pro\"\n}" }
+          }
+        }
+      ]
+    }
+  ]
+}
